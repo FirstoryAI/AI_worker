@@ -28,7 +28,8 @@ jobs:
       - uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
-          aws-region: ap-northeast-2
+          # 새 계정(간편 가입)은 시드니 고정이라 리전도 저장소 변수로 받는다. 없으면 서울 (#144)
+          aws-region: ${{ vars.AWS_REGION || 'ap-northeast-2' }}
 
       - name: 서버에서 deploy.sh 실행 (SSM)
         run: |
