@@ -396,7 +396,8 @@ def _arrange(order: int, image: Optional[bytes], blocks: list[Block], costs: lis
         if got is None and redraw:   # 몸 겹침 없고 문턱 이하로 조용한 자리가 있으면 다시 그리지 않는다 (#113)
             here, objs = (avoid, things) if avoid_of is busy else ((), ())
             # 물건도 덜 덮는 자리를 먼저 보고, 문턱을 넘으면 물건은 빼고 본다 — 물건 때문에 다시 그리지 않는다 (#141)
-            for there in ((objs, ()) if objs else ((),)):
+            tries = [objs, ()] if objs else [()]
+            for there in tries:
                 picked = calmest_pick(busy, blocks, here, there)
                 if picked is None:
                     continue
@@ -421,7 +422,8 @@ def _arrange(order: int, image: Optional[bytes], blocks: list[Block], costs: lis
         got = None
     if got is None and cur is not None:   # 기준을 넘는 곳뿐이면 그중 가장 조용한 곳 (#71)
         try:
-            picked = calmest_pick(cur, blocks, *((avoid, things) if avoid_of is cur else ()))
+            here, objs = (avoid, things) if avoid_of is cur else ((), ())
+            picked = calmest_pick(cur, blocks, here, objs)
             if picked is not None:
                 blocks, got = picked
                 log.warning("쪽 %d: 조용한 글 자리가 없어 가장 덜 복잡한 곳에 둠", order)
