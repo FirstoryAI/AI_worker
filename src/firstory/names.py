@@ -43,15 +43,17 @@ def pick_names(avoid_text: str = "", rng: Optional[random.Random] = None, n: int
     """남·여 이름을 n개씩 무작위로. 소리가 헷갈리지 않게 뽑힌 이름끼리 첫 글자·끝 글자가 겹치지 않는다.
     avoid_text(부모 입력·인터뷰 답)에 나온 이름은 뽑지 않는다 — 부모가 아이 실제 이름을 적었을 수 있다."""
     rng = rng or random.Random()
-    used: set[tuple[int, str]] = set()
+    used_firsts: set[str] = set()
+    used_lasts: set[str] = set()
     out: dict[str, list[str]] = {}
     for gender, pool in POOL.items():
         picked: list[str] = []
         for name in rng.sample(pool, len(pool)):
-            if (0, name[0]) in used or (1, name[-1]) in used or _mentioned(name, avoid_text):
+            if name[0] in used_firsts or name[-1] in used_lasts or _mentioned(name, avoid_text):
                 continue
             picked.append(name)
-            used |= {(0, name[0]), (1, name[-1])}
+            used_firsts.add(name[0])
+            used_lasts.add(name[-1])
             if len(picked) == n:
                 break
         out[gender] = picked
