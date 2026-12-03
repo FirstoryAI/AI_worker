@@ -4,7 +4,7 @@
 
 기준 수치는 evals/aihub_story_stats.py 결과(EVIDENCE.md §1)에서 숫자만 옮긴 것. 원문은 쓰지 않는다.
 "실제 그림책이 이렇다"이지 "이래야 좋다"는 아니다 — 크게 벗어난 것만 눈여겨본다.
-사람 등장·문체 예시 이름 복사처럼 규칙 위반은 따로 표시한다.
+사람 등장·문체 예시 이름 복사·받침 있는 이름 뒤 조사("하람은", "하람이 말했어요")처럼 규칙 위반은 따로 표시한다.
 """
 from __future__ import annotations
 
@@ -15,7 +15,9 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from aihub_story_stats import _PLAIN, _POLITE, _QUOTE, _REDUP, _SENT  # noqa: E402
+from firstory.names import particle_issues  # noqa: E402
 
 # 사회관계 유아 그림책 (median 또는 %). 출처: EVIDENCE.md §1
 REF = {"어절/문장": 7.0, "문장/쪽": 3.0, "대사 쪽 %": 58.0, "의성어 쪽 %": 7.1, "지문 ~요 %": 72.9}
@@ -50,6 +52,13 @@ def check(run: Path) -> dict:
     en = sorted({m.lower() for p in story["pages"] for m in (x.group(0) for x in _HUMAN_EN.finditer(p.get("image_prompt", "")))})
     if ko or en:
         issues.append("사람 단어: " + ", ".join(ko + en))
+    texts = list(pages)
+    guide = run / "04-guide.json"
+    if guide.exists():   # 줄거리·질문·부모 도움말도 같은 규칙
+        g = json.loads(guide.read_text(encoding="utf-8")) or {}
+        texts += [g.get("synopsis", "")] + [q.get(k) or "" for q in g.get("prompts", []) for k in ("text", "parent_hint")]
+    if bad := particle_issues("\n".join(texts), names):
+        issues.append("받침 조사: " + ", ".join(bad))
     return {
         "제목": story["title"],
         "어절/문장": st.median(words) if words else 0,
