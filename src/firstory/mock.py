@@ -64,8 +64,8 @@ def fake_structured(*, node, model, schema, system, user, image=None):
                  "ever_since": "그 뒤로 포포는 먼저 물어봤어요.",
                  "refrain": Refrain(line="쓱쓱!", uses=["3쪽: 놀라서", "5쪽: 울면서", "9쪽: 웃으며"]),
                  "comfort_object": "분홍 크레파스"}
-        return schema(protagonist=Protagonist(name="포포", species="분홍 토끼", traits=["조심스러움"]),
-                      supporting=SupportingCharacter(name="엄마곰", species="갈색 곰", role="보호자", traits=["느긋함"]),
+        return schema(protagonist=Protagonist(name="포포", gender="female", species="분홍 토끼", traits=["조심스러움"]),
+                      supporting=SupportingCharacter(name="엄마곰", gender="female", species="갈색 곰", role="보호자", traits=["느긋함"]),
                       world="숲속 그림 교실", mirrored_situation="같이 그리던 다람쥐가 오늘은 혼자 그리겠다고 함", problem_cause="다람쥐가 혼자 그리겠다고 함",
                       values_to_honor=["아이 마음 먼저"], core_message="속상한 마음은 말로 해도 괜찮아요.", story_arc=["시작", "상황", "감정", "교류", "결말"],
                       **{k: v for k, v in extra.items() if k in schema.model_fields})

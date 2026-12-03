@@ -8,6 +8,7 @@ import base64
 import io
 import json
 import logging
+import random
 import re
 import sys
 import tempfile
@@ -24,13 +25,13 @@ from PIL import Image, ImageDraw
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from firstory import lab, llm, mock, server, storage, tts, voices  # noqa: E402
+from firstory import lab, llm, mock, names, server, storage, tts, voices  # noqa: E402
 from firstory.config import config  # noqa: E402
 from firstory.graph import compile_graph, new_thread_id  # noqa: E402
 from firstory.nodes import illustrate as il  # noqa: E402
 from firstory.nodes import interview as iv  # noqa: E402
 from firstory.nodes import layout  # noqa: E402
-from firstory.nodes.story import review_update, scene_note  # noqa: E402
+from firstory.nodes.story import design_story, review_update, scene_note  # noqa: E402
 from firstory.schemas import (  # noqa: E402
     AfterReading, BeforeReading, CharacterSheet, GuidePrompt, InterviewTurnResult, PageAudio, ParentUpdate, PolishedPage,
     PolishedStory, ReadingGuide, StoryInputContext, StoryPage, StoryRevision, StoryText, Strategy, TextChunking,
@@ -230,6 +231,10 @@ cfg = new_cfg()
 r = graph.invoke({"context": data, "auto_answers": ["a1", "a2"], "auto_confirm": True, "auto_approve": False,
                   "skip_images": False}, cfg)
 assert "## 부모 요청" not in last_prompt("design_story")   # 처음 설계엔 요청 블록 없음
+# 이름 후보는 코드가 뽑아 설계·작가 프롬프트에 넣고 state에 남긴다 (#140)
+cands = graph.get_state(cfg).values["name_candidates"]
+assert all(len(cands[g]) == names.PER_GENDER for g in ("male", "female")), cands
+assert names.names_block(cands) in last_prompt("design_story") and names.names_block(cands) in last_prompt("write_story")
 resumes = [
     {"action": "regenerate", "scope": "character", "feedback": "토끼 말고 공룡으로 바꿔 주세요"},
     {"action": "regenerate", "scope": "images", "feedback": "3페이지"},
@@ -247,6 +252,7 @@ for cmd in resumes:
     if cmd.get("scope") == "character":
         design = last_prompt("design_story")
         assert "## 부모 요청" in design and "토끼 말고 공룡으로 바꿔 주세요" in design, design[-300:]
+        assert graph.get_state(cfg).values["name_candidates"] == cands and names.names_block(cands) in design   # 다시 설계해도 같은 후보
     if cmd.get("scope") == "images":
         new = node_names(graph.get_state(cfg).values["cost"][before:])
         redrawn.append(sorted(int(n.removeprefix("illustrate:page")) for n in new if n.startswith("illustrate:page")))
@@ -1330,5 +1336,47 @@ llm.set_structured_override(recording_structured)
 print("question in page ok")
 
 print("text blocks ok")
+
+# ── 이름 풀·받침 조사 (#140) ──
+assert len(names.MALE) >= 20 and len(names.FEMALE) >= 20 and not set(names.MALE) & set(names.FEMALE)
+assert len(set(names.MALE)) == len(names.MALE) and len(set(names.FEMALE)) == len(names.FEMALE)
+assert not set(names.MALE + names.FEMALE) & set(names.EXAMPLE_NAMES)
+# 프롬프트·샘플 동화에 나오는 말과 겹치는 이름이 없다 (문체 예시 이름을 새로 넣으면 여기서 걸린다)
+_texts = [f.read_text(encoding="utf-8") for f in [*(ROOT / "src/firstory/prompts").rglob("*.md"),
+                                                   *(ROOT / "src/firstory/prompts").rglob("*.json"),
+                                                   *(ROOT / "datasets").rglob("*.md")]]
+_clash = [n for n in names.MALE + names.FEMALE if any(re.search(rf"(?<![가-힣]){n}", t) for t in _texts)]
+assert not _clash, _clash
+for seed in range(200):
+    c = names.pick_names(rng=random.Random(seed))
+    picked = c["male"] + c["female"]
+    assert set(c["male"]) <= set(names.MALE) and set(c["female"]) <= set(names.FEMALE), c
+    assert len(c["male"]) == len(c["female"]) == names.PER_GENDER, c
+    assert len({n[0] for n in picked}) == len({n[-1] for n in picked}) == len(picked), c   # 첫·끝 글자 안 겹침
+assert len({tuple(names.pick_names()["male"]) for _ in range(20)}) > 1   # 무작위
+# 부모 입력에 나온 이름(아이 실제 이름일 수 있음)은 뽑지 않는다
+for seed in range(50):
+    c = names.pick_names("민준이가 유치원에서 서연이랑 싸웠어요", random.Random(seed))
+    assert "민준" not in c["male"] and "서연" not in c["female"], c
+ctx_named = StoryInputContext(**{**data, "situation": {**data["situation"], "description": "민준이가 블록 때문에 울었어요"}})
+for _ in range(30):
+    d = design_story({"context": ctx_named, "interview_turns": [Turn(question="q", answer="서연이랑 놀고 싶대요")]})
+    assert "민준" not in d["name_candidates"]["male"] and "서연" not in d["name_candidates"]["female"], d["name_candidates"]
+# 이전 체크포인트에 후보가 있으면 그대로
+d = design_story({"context": ctx_named, "name_candidates": {"male": ["도윤"], "female": ["수아"]}})
+assert d["name_candidates"] == {"male": ["도윤"], "female": ["수아"]} and "남자아이 (male): 도윤" in last_prompt("design_story")
+assert names.names_block(None) == "(없음)"
+assert names.has_batchim("하람") and names.has_batchim("민준") and not names.has_batchim("미미") and not names.has_batchim("토리")
+assert not names.has_batchim("") and not names.has_batchim("Tom")
+_txt = ('곰 하람이가 왔어요. 하람은 웃었어요. 하람이 말했어요. "하람아, 같이 놀자." 하람과 미미는 놀았어요. '
+        '하람을 봤어요. 하람의 블록. 하람도 웃었어요. 하람한테 줬어요. 미미이가 울었어요. 미미가 웃었어요. "미미야!" '
+        '하람이 마음은 어땠을까요? 이건 하람이 거야. 하람이 엄마가 왔어요. 하람이에요. 하람이는 하람이랑 하람이를 하람이처럼.')
+assert names.particle_issues(_txt, ["하람", "미미"]) == \
+    ["미미이가", "하람은", "하람과", "하람을", "하람의", "하람도", "하람한테", "하람이 말했어요"], names.particle_issues(_txt, ["하람", "미미"])
+assert names.particle_issues("우하람은 다른 말이에요.", ["하람"]) == []   # 다른 낱말 속 글자는 이름이 아니다
+assert names.particle_issues("미미가 미미는 미미랑", ["미미", "", " "]) == []
+assert names.particle_issues("동생은 울었어요. 하람이 발은 컸어요. 하람이 품에서 잤어요. 하람이 곁에 앉았어요.",
+                             ["동생", "엄마곰", "하람"]) == []   # 호칭·소유 줄임은 넘긴다
+print("names ok")
 
 print("\nALL OK")

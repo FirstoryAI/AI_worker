@@ -38,6 +38,7 @@ class PipelineState(TypedDict, total=False):
     tone: Optional[Literal["plain", "warm", "undecided"]]   # 민감 주제일 때 부모가 고른 분위기 (시작 또는 confirm_generate 재개 값)
     # 💡 설계
     story_design: Optional[StoryDesign]      # 전략에 따라 StoryDesignEngine 등 칸이 더 붙은 스키마
+    name_candidates: Optional[dict[str, list[str]]]   # 설계에 넘긴 이름 후보 {"male": [...], "female": [...]} (names.py). 다시 설계해도 그대로
     # 생성
     story_draft: Optional[StoryText]         # write_story 원문 (polish 전). 전후 비교용
     story: Optional[StoryText]               # polish_story 를 거친 최종본
