@@ -1375,7 +1375,8 @@ assert names.particle_issues(_txt, ["하람", "미미"]) == \
     ["미미이가", "하람은", "하람과", "하람을", "하람의", "하람도", "하람한테", "하람이 말했어요"], names.particle_issues(_txt, ["하람", "미미"])
 assert names.particle_issues("우하람은 다른 말이에요.", ["하람"]) == []   # 다른 낱말 속 글자는 이름이 아니다
 assert names.particle_issues("미미가 미미는 미미랑", ["미미", "", " "]) == []
-assert names.particle_issues("동생은 울었어요. 하람이 발은 컸어요.", ["동생", "엄마곰", "하람"]) == []   # 호칭·소유 줄임은 넘긴다
+assert names.particle_issues("동생은 울었어요. 하람이 발은 컸어요. 하람이 품에서 잤어요. 하람이 곁에 앉았어요.",
+                             ["동생", "엄마곰", "하람"]) == []   # 호칭·소유 줄임은 넘긴다
 print("names ok")
 
 print("\nALL OK")
