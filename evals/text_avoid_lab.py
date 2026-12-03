@@ -65,14 +65,16 @@ def main():
     def spy(*a, **k):
         kk = f"{page_key}#{len(seen)}"
         if args.replay:
-            spots, chars, word = saved[kk]
+            spots, chars, *rest = saved[kk]
+            objects, word = rest if len(rest) == 2 else ([], rest[0])   # #141 전 answers.json은 물건 칸 없이 (자리, 칸, 의성어)
             chars = [(n, tuple(b)) for n, b in chars]
+            objects = [(n, tuple(b)) for n, b in objects]
             if word:
                 word = {**word, "source": tuple(word["source"]), "chars": [(n, tuple(b)) for n, b in word["chars"]]}
-            r = (spots, chars, word, [])
+            r = (spots, chars, objects, word, [])
         else:
             r = orig_place(*a, **k)
-            answers[kk] = r[:3]
+            answers[kk] = r[:4]
         seen.append(r[1])
         return r
 

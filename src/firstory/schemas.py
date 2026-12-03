@@ -364,6 +364,12 @@ class CharacterBox(BaseModel):
     box: OwnerBox = Field(description="몸 전체(머리·귀·팔·꼬리 포함)를 윤곽에 붙게 감싸는 칸. 안고 있는 캐릭터들은 한 칸")
 
 
+class ObjectBox(BaseModel):
+    """그림에 보이는 중요한 물건 하나의 칸 (#141). 배경 전체(하늘·땅·벽)는 아니다"""
+    name: str = Field(description="물건 이름")
+    box: OwnerBox = Field(description="그 물건만 윤곽에 붙게 감싸는 칸")
+
+
 class WordSpot(BaseModel):
     """의성어 근원과 캐릭터 칸. 자리는 코드가 정한다 (#102)"""
     owner: str = Field(description="소리·움직임의 근원 이름(인물 또는 물건). 근원이 그림에 없으면 반응하는 인물")
@@ -373,10 +379,12 @@ class WordSpot(BaseModel):
 
 
 class TextPlacement(BaseModel):
-    """자리 찾기 답. 읽는 순서대로 덩어리마다 하나 + 그림에 보이는 캐릭터 칸 (#104)"""
+    """자리 찾기 답. 읽는 순서대로 덩어리마다 하나 + 그림에 보이는 캐릭터 칸 (#104) + 중요한 물건 칸 (#141)"""
     blocks: list[BlockSpot]
     characters: list[CharacterBox] = Field(default_factory=list,
                                            description="그림에 보이는 모든 캐릭터의 몸 칸. 글은 이 칸을 피한다. 물건을 든 캐릭터도 넣는다")
+    objects: list[ObjectBox] = Field(default_factory=list,
+                                     description="장면에 중요한 물건의 칸. 글은 되도록 이 칸도 피한다. 하늘·땅·바닥·벽 같은 배경 전체는 넣지 않는다")
 
 
 class TextPlacementWithWord(TextPlacement):

@@ -17,7 +17,7 @@ from .schemas import (
     AfterReading, Attempt, BeforeReading, CharacterSheet, GuidePrompt, InterviewSummary, InterviewTurnResult,
     JudgeScore, ParentUpdate, SpeakerAssignment, PolishedPage, PolishedStory, Protagonist, ReadingGuide, Refrain, SafetyJudgement, SafetyResult,
     OneMomentScene, SoftenedScene, StoryJudgement, StoryPage, StoryRevision, StoryText, SupportingCharacter,
-    BlockSpot, TextChunking, TextPlacement, TextPlacementWithWord, WordSpot, OwnerBox, CharacterBox,
+    BlockSpot, TextChunking, TextPlacement, TextPlacementWithWord, WordSpot, OwnerBox, CharacterBox, ObjectBox,
 )
 
 
@@ -74,6 +74,7 @@ def fake_structured(*, node, model, schema, system, user, image=None):
     if schema is TextPlacementWithWord:   # 별표 말이 있는 쪽 (#92)
         return TextPlacementWithWord(blocks=_block_spots(system),
                                      characters=[CharacterBox(name="mock", box=OwnerBox(x0=58, y0=30, x1=74, y1=88))],
+                                     objects=[ObjectBox(name="mock 공", box=OwnerBox(x0=80, y0=70, x1=88, y1=82))],
                                      sound_word=WordSpot(owner="mock", source_kind="face", source_box=OwnerBox(x0=62, y0=30, x1=70, y1=42)))
     if schema is TextPlacement:
         return TextPlacement(blocks=_block_spots(system))

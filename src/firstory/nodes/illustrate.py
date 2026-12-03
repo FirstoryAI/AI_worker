@@ -21,7 +21,7 @@ from PIL import Image
 
 from ..llm import client, prompt, structured
 from ..schemas import CharacterSheet, CostEntry, Illustrations, OneMomentScene, PageImage, SoftenedScene, SoundWord, StoryText, TextBlock
-from .layout import (DEFAULT_SPOT, H, MAX_REDRAWS, REDRAW_BUSY, W, _cost, Busy, Block, SfxAsk, block_size, blockers, build_blocks, calmest_pick, chunk_page, merge,
+from .layout import (DEFAULT_SPOT, H, MAX_REDRAWS, REDRAW_BUSY, W, _cost, Busy, Block, SfxAsk, block_size, blockers, build_blocks, calmest_pick, chunk_page, merge, object_blockers,
                      place_page, place_word, questions_by_page as _questions, settle, short_look, sound_words, split_block, split_lines, wrap_line)
 from ..state import PipelineState
 
@@ -352,26 +352,28 @@ def _arrange(order: int, image: Optional[bytes], blocks: list[Block], costs: lis
     """그림 위 글 자리. 자리 찾기 → 2덩어리면 안 될 때 한 덩어리로 합쳐 다시 → 안 되면 redraw(덩어리, where)로 다시 그린 그림에서 다시
     → 그래도 안 되면 마지막 그림에서 가장 조용한 곳(calmest_pick) → 그림을 못 읽으면 왼쪽 면 위 기본 자리.
     2덩어리는 양쪽 면(1번 왼쪽·2번 오른쪽)에 빈 곳이 있으면 나누고, 한 군데뿐이면 합친다. 다시 그릴 때는 왼쪽 위·오른쪽 위에 빈 곳 (#95).
+    캐릭터 칸은 늘 피하고, 물건 칸은 되도록 피한다 — 물건만 걸리면 합치기·나누기·다시 그리기 없이 물건을 가장 덜 덮는 곳 (#141).
     늘 유효한 text_blocks를 돌려준다 (그림이 없어 읽지 못할 때도).
     sfx가 있으면 마지막 그림에 대한 마지막 답의 의성어 자리를 글 자리가 정해진 뒤 place_word로 조각·색을 정해 같이 돌려준다 (#92, #102)."""
     got: Optional[list[dict]] = None
     last_word: Optional[tuple[Busy, Optional[dict]]] = None   # (그 답을 받은 그림, 의성어 답)
     cur: Optional[Busy] = None   # 쪽에 남는 그림(다시 그렸으면 다시 그린 것)의 복잡도
     avoid: list = []             # 글이 피할 캐릭터 칸 (px) — avoid_of 그림에 대한 첫 답의 칸 (#104)
+    things: list = []            # 글이 되도록 피할 물건 칸 (px) — avoid와 같은 답에서 (#141)
     avoid_of: Optional[Busy] = None
     try:
         def fit(img: bytes, busy: Busy, bl: list[Block]):
-            nonlocal last_word, avoid, avoid_of
-            spots, chars, word, pcosts = place_page(img, bl, sfx)
+            nonlocal last_word, avoid, avoid_of, things
+            spots, chars, objects, word, pcosts = place_page(img, bl, sfx)
             for c in pcosts:
                 c.node = f"layout:place:page{order}"
             costs.extend(pcosts)
             if avoid_of is not busy:   # 그림마다 첫 답의 칸만 쓴다
-                avoid_of, avoid = busy, blockers(chars)
+                avoid_of, avoid, things = busy, blockers(chars), object_blockers(objects)
                 if not chars:   # 쪽 번호만
                     log.warning("쪽 %d: 캐릭터 칸 없음 → 글은 복잡도만 보고 놓음", order)
             last_word = (busy, word)
-            return settle(busy, bl, spots, avoid), spots
+            return settle(busy, bl, spots, avoid, things), spots
 
         def place(img: bytes, busy: Busy):
             """양쪽에 나눠서 → 안 되면 합쳐서 한 군데 (#95) → 한 덩어리면 코드로 둘로 나눠 양쪽 면 (#104). (덩어리, 자리, 처음 자리 답)"""
@@ -384,7 +386,7 @@ def _arrange(order: int, image: Optional[bytes], blocks: list[Block], costs: lis
             if got is None and len(blocks) == 1:
                 parts = split_block(blocks[0])
                 if parts is not None:
-                    both = settle(busy, parts, [], avoid)
+                    both = settle(busy, parts, [], avoid, things)
                     if both is not None:
                         return parts, both, spots
             return blocks, got, spots
@@ -392,13 +394,18 @@ def _arrange(order: int, image: Optional[bytes], blocks: list[Block], costs: lis
         busy = cur = Busy(image)
         placed, got, spots = place(image, busy)
         if got is None and redraw:   # 몸 겹침 없고 문턱 이하로 조용한 자리가 있으면 다시 그리지 않는다 (#113)
-            here = avoid if avoid_of is busy else ()
-            picked = calmest_pick(busy, blocks, here)
-            if picked is not None:
-                body, worst = _cost(busy, picked[0], picked[1], here)
+            here, objs = (avoid, things) if avoid_of is busy else ((), ())
+            # 물건도 덜 덮는 자리를 먼저 보고, 문턱을 넘으면 물건은 빼고 본다 — 물건 때문에 다시 그리지 않는다 (#141)
+            tries = [objs, ()] if objs else [()]
+            for there in tries:
+                picked = calmest_pick(busy, blocks, here, there)
+                if picked is None:
+                    continue
+                body, worst, _ = _cost(busy, picked[0], picked[1], here)
                 if body == 0 and worst <= REDRAW_BUSY:
                     log.info("쪽 %d: 다시 그리지 않고 조용한 자리 (복잡도 %.1f)", order, worst)
                     placed, got = picked
+                    break
         if got is None and redraw:
             where = ["left top", "right top"] if len(blocks) == 2 else [
                 f"{_side(spots[i] if i < len(spots) else None, b, i)} top" for i, b in enumerate(blocks)]
@@ -415,7 +422,8 @@ def _arrange(order: int, image: Optional[bytes], blocks: list[Block], costs: lis
         got = None
     if got is None and cur is not None:   # 기준을 넘는 곳뿐이면 그중 가장 조용한 곳 (#71)
         try:
-            picked = calmest_pick(cur, blocks, avoid if avoid_of is cur else ())
+            here, objs = (avoid, things) if avoid_of is cur else ((), ())
+            picked = calmest_pick(cur, blocks, here, objs)
             if picked is not None:
                 blocks, got = picked
                 log.warning("쪽 %d: 조용한 글 자리가 없어 가장 덜 복잡한 곳에 둠", order)

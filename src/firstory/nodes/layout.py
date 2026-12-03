@@ -37,6 +37,8 @@ REDRAW_BUSY = 14.0                 # 다시 그리기 문턱: 자리를 못 찾�
 CHAR_PAD = 0.015                   # 글이 피하는 캐릭터 칸을 사방으로 키우는 폭 (그림 폭 대비, #104)
 OVERLAP_COST = 1.0                 # calmest: 캐릭터 몸(키우기 전 칸)과 겹친 넓이(px²)당 점수 — 한 줄만 조금 닿아도 복잡도보다 크다
 MARGIN_COST = 0.005                # calmest: 키운 여백에만 걸친 넓이(px²)당 점수 — 한 줄이 여백에 걸친 약 2,000px² ≈ 복잡도 10
+OBJECT_PAD = 0.01                  # 글이 피하는 물건 칸을 사방으로 키우는 폭 (그림 폭 대비, #141)
+OBJECT_COST = 0.1                  # 물건 칸(키운 것)과 겹친 넓이(px²)당 점수 — 캐릭터 몸(OVERLAP_COST)의 1/10. 격자 한 칸(8px)만 닿아도 복잡도·거리 차보다 크다 (#141)
 DEFAULT_SPOT = (5.0, 7.0, "dark")  # 마지막 안전판: 왼쪽 면 위 (그림을 못 읽거나 놓을 곳이 아예 없을 때만)
 DARK_TEXT = (0x4A, 0x4A, 0x4A)     # 화면의 진한 글자색 (프론트 StoryTextBlocks)
 WHITE_BIAS = 0.9                   # 흰 글자 대비가 진한 글자 대비의 이 배 이상이면 흰 글자 (비슷하면 흰 글자가 더 잘 읽힌다)
@@ -349,6 +351,12 @@ def blockers(chars: "Chars") -> list[Rect]:
     return _grow([_pct_to_px(b) for _, b in chars], W * CHAR_PAD)
 
 
+def object_blockers(objects: "Chars") -> list[Rect]:
+    """물건 칸(%) → 글이 되도록 피할 px 칸. 사방으로 그림 폭의 OBJECT_PAD씩 키운다 (#141).
+    캐릭터 칸(blockers)과 달리 늘 피하지는 않는다 — 물건까지 피할 자리가 없으면 물건을 가장 덜 덮는 곳으로 간다"""
+    return _grow([_pct_to_px(b) for _, b in objects], W * OBJECT_PAD)
+
+
 def _overlap(x: float, y: float, bw: float, bh: float, avoid) -> float:
     """덩어리(x, y, bw, bh)와 칸들이 겹친 넓이 합 (px²)"""
     total = 0.0
@@ -394,9 +402,10 @@ def _score(busy: Busy, x: float, y: float, bw: float, bh: float) -> float:
 
 def _best_on(busy: Busy, pages: tuple[int, ...], near: tuple[float, float], bw: float, bh: float,
              placed: list[Box], limit: float,
-             move_cost: float = MOVE_COST, avoid=(), strict: bool = True, rows=None) -> tuple[float, float] | None:
+             move_cost: float = MOVE_COST, avoid=(), strict: bool = True, rows=None, things=()) -> tuple[float, float] | None:
     """주어진 면들의 띠 안에서 읽는 순서·간격을 지키고 복잡도가 limit 이하인 자리 중 (복잡도 + 거리 점수)가 가장 낮은 곳.
     strict면 캐릭터 칸(avoid)과 겹치는 자리는 버리고, 아니면 겹친 넓이만큼 점수를 더한다 (#104).
+    물건 칸(things)은 버리지 않고 겹친 넓이 × OBJECT_COST를 더한다 (#141). 물건을 늘 피해야 하면 avoid에 넣어 부른다.
     rows(rows_of)를 주면 겹침은 줄마다 실제 글자 폭으로 잰다 — 덩어리 네모로 재면 긴 줄 하나 때문에 빈 벽을 버린다"""
     best: tuple[float, tuple[float, float]] | None = None
     real = _unpad(avoid)
@@ -422,23 +431,30 @@ def _best_on(busy: Busy, pages: tuple[int, ...], near: tuple[float, float], bw: 
                     if over:   # 몸에 닿은 넓이는 크게, 여백에만 걸친 넓이는 작게 — 조용한 벽이 복잡한 물건 위보다 낫게
                         body = overlap(x, y, real)
                         score += OVERLAP_COST * body + MARGIN_COST * (over - body)
+                    if things:
+                        score += OBJECT_COST * overlap(x, y, things)
                     if best is None or score < best[0]:
                         best = (score, (x, y))
     return best[1] if best else None
 
 
 def _search(busy: Busy, near: tuple[float, float], bw: float, bh: float,
-            placed: list[Box], page: int | None = None, avoid=(), rows=None) -> tuple[float, float] | None:
-    """원래 자리와 같은 면을 먼저, 없으면 반대쪽 면의 띠 안에서 조용하고 가까운 곳. page를 주면 그 면에서만"""
+            placed: list[Box], page: int | None = None, avoid=(), rows=None, things=()) -> tuple[float, float] | None:
+    """원래 자리와 같은 면을 먼저, 없으면 반대쪽 면의 띠 안에서 조용하고 가까운 곳. page를 주면 그 면에서만.
+    물건 칸(things)도 피해서 먼저 찾고, 그런 곳이 없으면 캐릭터 칸만 피한 자리 중 물건을 가장 덜 덮는 곳 (#141) —
+    물건 때문에 자리를 못 찾는 일은 없다(합치기·나누기·다시 그리기가 늘지 않게)"""
     if page is None:
         home = _page(near[0], bw)
         order = (home, 1 - home)
     else:
         order = (page,)
+    hard = [*avoid, *things]
     for p in order:
-        found = _best_on(busy, (p,), near, bw, bh, placed, BUSY_LIMIT, avoid=avoid, rows=rows)
+        found = _best_on(busy, (p,), near, bw, bh, placed, BUSY_LIMIT, avoid=hard, rows=rows)
         if found:
             return found
+    if things:
+        return _best_on(busy, order, near, bw, bh, placed, BUSY_LIMIT, avoid=avoid, rows=rows, things=things)
     return None
 
 
@@ -468,9 +484,10 @@ def _spot(busy: Busy, x: float, y: float, bw: float, bh: float) -> dict:
     return {"x": round(x / W * 100, 1), "y": round(y / H * 100, 1), "color": text_color(busy, x, y, bw, bh)}
 
 
-def calmest(busy: Busy, blocks: list[Block], avoid=()) -> list[dict] | None:
+def calmest(busy: Busy, blocks: list[Block], avoid=(), things=()) -> list[dict] | None:
     """settle도 다시 그리기도 자리를 못 찾았을 때: 복잡도 기준은 빼고 여백·띠·읽는 순서·간격만 지켜
-    두 면을 통틀어 (캐릭터 칸과 겹친 넓이, 복잡도)가 가장 작은 곳(2덩어리면 1번은 왼쪽 면, 2번은 오른쪽 면 안에서만, #95, #104).
+    두 면을 통틀어 (캐릭터 칸과 겹친 넓이, 물건 칸과 겹친 넓이 × OBJECT_COST + 복잡도)가 가장 작은 곳
+    (2덩어리면 1번은 왼쪽 면, 2번은 오른쪽 면 안에서만, #95, #104, #141).
     그림을 안 보는 기본 자리보다 늘 낫거나 같다. 글자색은 그 자리 밝기로 (text_color). 하나라도 놓을 곳이 없으면 None."""
     near = (DEFAULT_SPOT[0] / 100 * W, DEFAULT_SPOT[1] / 100 * H)   # 복잡도가 (거의) 같을 때만 왼쪽 위 쪽으로
     placed: list[Box] = []
@@ -479,7 +496,7 @@ def calmest(busy: Busy, blocks: list[Block], avoid=()) -> list[dict] | None:
         bw, bh = block_size(block)
         side = side_of(i, len(blocks))
         found = _best_on(busy, (0, 1) if side is None else (side,), near, bw, bh, placed, math.inf, TIE_COST,
-                         avoid=avoid, strict=False, rows=rows_of(block))
+                         avoid=avoid, strict=False, rows=rows_of(block), things=things)
         if found is None:
             return None
         x, y = found
@@ -488,22 +505,25 @@ def calmest(busy: Busy, blocks: list[Block], avoid=()) -> list[dict] | None:
     return out
 
 
-def _cost(busy: Busy, blocks: list[Block], spots: list[dict], avoid=()) -> tuple[float, float]:
-    """(캐릭터 몸과 겹친 넓이 합, 가장 복잡한 자리의 복잡도 + 여백에만 걸친 넓이 × MARGIN_COST). 겹침은 줄마다"""
+def _cost(busy: Busy, blocks: list[Block], spots: list[dict], avoid=(), things=()) -> tuple[float, float, float]:
+    """(캐릭터 몸과 겹친 넓이 합, 가장 복잡한 자리의 복잡도 + 여백에만 걸친 넓이 × MARGIN_COST, 물건 칸과 겹친 넓이 합). 겹침은 줄마다.
+    다시 그리기 문턱(REDRAW_BUSY)은 앞의 둘만 본다 — 물건 겹침만으로는 다시 그리지 않는다 (#141)"""
     real = _unpad(avoid)
-    body = pad = worst = 0.0
+    body = pad = obj = worst = 0.0
     for b, s in zip(blocks, spots):
         x, y = s["x"] / 100 * W, s["y"] / 100 * H
         rows = rows_of(b)
         body += _overlap_rows(x, y, rows, real)
         pad += _overlap_rows(x, y, rows, avoid)
+        obj += _overlap_rows(x, y, rows, things)
         worst = max(worst, _score(busy, x, y, *block_size(b)))
-    return body, worst + MARGIN_COST * (pad - body)
+    return body, worst + MARGIN_COST * (pad - body), obj
 
 
-def calmest_pick(busy: Busy, blocks: list[Block], avoid=()) -> tuple[list[Block], list[dict]] | None:
+def calmest_pick(busy: Busy, blocks: list[Block], avoid=(), things=()) -> tuple[list[Block], list[dict]] | None:
     """조용한 곳이 없을 때의 (덩어리, 자리). 후보는 받은 덩어리 그대로, 2덩어리면 합친 한 덩어리, 1덩어리면 split_block으로 나눈 둘.
-    _cost (겹친 넓이, 가장 복잡한 자리)가 가장 작은 후보. 같으면 앞 후보 — 2덩어리는 나눈 쪽, 1덩어리는 그대로 (#95, #104).
+    (캐릭터 몸 겹친 넓이, 가장 복잡한 자리 + 물건 겹친 넓이 × OBJECT_COST)가 가장 작은 후보.
+    같으면 앞 후보 — 2덩어리는 나눈 쪽, 1덩어리는 그대로 (#95, #104, #141).
     놓을 곳이 없으면 None."""
     cands = [blocks]
     if len(blocks) == 2:
@@ -514,17 +534,19 @@ def calmest_pick(busy: Busy, blocks: list[Block], avoid=()) -> tuple[list[Block]
             cands.append(parts)
     best: tuple[tuple[float, float], list[Block], list[dict]] | None = None
     for bl in cands:
-        spots = calmest(busy, bl, avoid)
+        spots = calmest(busy, bl, avoid, things)
         if spots is None:
             continue
-        cost = _cost(busy, bl, spots, avoid)
+        body, worst, obj = _cost(busy, bl, spots, avoid, things)
+        cost = (body, worst + OBJECT_COST * obj)
         if best is None or cost < best[0]:
             best = (cost, bl, spots)
     return (best[1], best[2]) if best else None
 
 
-def settle(busy: Busy, blocks: list[Block], spots: list[dict], avoid=()) -> list[dict] | None:
-    """AI 자리를 여백 안으로 밀고, 띠·복잡도·읽는 순서·간격·캐릭터 칸(avoid, #104)을 확인해 안 되면 옮긴다.
+def settle(busy: Busy, blocks: list[Block], spots: list[dict], avoid=(), things=()) -> list[dict] | None:
+    """AI 자리를 여백 안으로 밀고, 띠·복잡도·읽는 순서·간격·캐릭터 칸(avoid, #104)·물건 칸(things, #141)을 확인해 안 되면 옮긴다.
+    물건까지 피할 곳이 없으면 물건을 가장 덜 덮는 곳(_search) — None은 캐릭터 칸·복잡도 때문일 때만.
     2덩어리면 1번은 왼쪽 면, 2번은 오른쪽 면 안에서만 밀고 찾는다 (#95).
     덩어리마다 {"x": %, "y": %, "color"}. 글자색은 AI 답이 아니라 마지막 자리의 밝기로 (text_color). 하나라도 자리가 없으면 None."""
     placed: list[Box] = []
@@ -536,9 +558,10 @@ def settle(busy: Busy, blocks: list[Block], spots: list[dict], avoid=()) -> list
         rows = rows_of(block)
         x, y = _push(*_to_px(spot), bw, bh, side)
         ok = (_in_band(y, bh) and _order_ok(x, y, bw, placed) and _gap_ok(x, y, bw, bh, placed)
-              and _overlap_rows(x, y, rows, avoid) == 0 and _score(busy, x, y, bw, bh) <= BUSY_LIMIT)
+              and _overlap_rows(x, y, rows, avoid) == 0 and _overlap_rows(x, y, rows, things) == 0
+              and _score(busy, x, y, bw, bh) <= BUSY_LIMIT)
         if not ok:
-            found = _search(busy, (x, y), bw, bh, placed, side, avoid, rows)
+            found = _search(busy, (x, y), bw, bh, placed, side, avoid, rows, things)
             if found is None:
                 return None
             x, y = found
@@ -600,7 +623,7 @@ Chars = list[tuple[str, tuple[float, float, float, float]]]   # (이름, % 칸 x
 
 
 def _sanitize_chars(chars) -> Chars:
-    """AI 캐릭터 칸 목록 → [(이름, 칸 %)]. 이상한 칸은 그 칸만 뺀다 (#102, #104)"""
+    """AI 캐릭터·물건 칸 목록 → [(이름, 칸 %)]. 이상한 칸은 그 칸만 뺀다 (#102, #104, #141)"""
     out: Chars = []
     try:
         items = list(chars or [])
@@ -656,13 +679,13 @@ def with_grid(image: bytes) -> bytes:
 
 
 def place_page(image: bytes, blocks: list[Block], sfx: "SfxAsk | None" = None, grid: bool = True
-               ) -> tuple[list[dict], Chars, dict | None, list[CostEntry]]:
-    """그림과 덩어리 → (AI가 고른 자리 [{"x": %, "y": %, "color"}] (읽는 순서), 캐릭터 칸 (#104),
-    의성어 근원 답 (_sanitize_word, sfx가 있을 때만), 비용).
+               ) -> tuple[list[dict], Chars, Chars, dict | None, list[CostEntry]]:
+    """그림과 덩어리 → (AI가 고른 자리 [{"x": %, "y": %, "color"}] (읽는 순서), 캐릭터 칸 (#104), 물건 칸 (#141),
+    의성어 근원 답 (_sanitize_word, sfx가 있을 때만 — 캐릭터 칸만 쓴다), 비용).
     settle() 전의 날것이다. 답이 이상하거나 호출이 실패하면 자리 [] — 호출한 쪽이 기본 자리로 간다.
     grid면 그림에 10% 눈금을 그려 보낸다(그리다 터지면 원래 그림)."""
     if not blocks:
-        return [], [], None, []
+        return [], [], [], None, []
     sizes = []
     for i, b in enumerate(blocks, 1):
         w, h = block_size(b)
@@ -674,7 +697,7 @@ def place_page(image: bytes, blocks: list[Block], sfx: "SfxAsk | None" = None, g
             log.warning("눈금 그리기 실패 → 원래 그림으로: %s", type(e).__name__)
             grid = False
     system = prompt("text_place", sizes="\n".join(sizes), grid=GRID_NOTE if grid else "")
-    user = f"덩어리 {len(blocks)}개의 자리와 캐릭터 칸을 답하세요. 자리는 읽는 순서대로."
+    user = f"덩어리 {len(blocks)}개의 자리와 캐릭터·물건 칸을 답하세요. 자리는 읽는 순서대로."
     schema = TextPlacement
     if sfx is not None:
         try:   # 의성어 준비가 터지면 의성어 없이 예전 호출로 (글 자리·칸은 그대로 받는다)
@@ -699,13 +722,14 @@ def place_page(image: bytes, blocks: list[Block], sfx: "SfxAsk | None" = None, g
         )
     except Exception as e:  # 글·그림 내용은 로그에 남기지 않는다
         log.warning("자리 찾기 호출 실패 → 기본 자리: %s", type(e).__name__)
-        return [], [], None, []
+        return [], [], [], None, []
     spots = _sanitize_spots(getattr(answer, "blocks", None), len(blocks))
     if not spots:
         log.warning("자리 찾기 답이 맞지 않음 → 기본 자리")
     chars = _sanitize_chars(getattr(answer, "characters", None))
+    objects = _sanitize_chars(getattr(answer, "objects", None))
     word = _sanitize_word(getattr(answer, "sound_word", None), chars) if sfx is not None else None
-    return spots, chars, word, [cost]
+    return spots, chars, objects, word, [cost]
 
 
 # ── 의성어·의태어 (#92) ──

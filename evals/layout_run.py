@@ -322,9 +322,9 @@ blk_a = [["첫째 줄이에요.", "둘째 줄이에요."]]
 blk_b = [["셋째 줄이에요."]]
 calls.clear()
 llm.set_structured_override(fake_with(TextPlacement(blocks=[BlockSpot(x=6, y=8, color="dark"), BlockSpot(x=55.5, y=70, color="light")])))
-spots, chars0, _, costs = place_page(img, [blk_a, blk_b])
+spots, chars0, objs0, _, costs = place_page(img, [blk_a, blk_b])
 assert spots == [{"x": 6.0, "y": 8.0, "color": "dark"}, {"x": 55.5, "y": 70.0, "color": "light"}], spots
-assert chars0 == [] and [c.node for c in costs] == ["layout:place"]
+assert chars0 == [] and objs0 == [] and [c.node for c in costs] == ["layout:place"]
 assert calls[0]["schema"] is TextPlacement and "{{" not in calls[0]["system"]
 assert calls[0]["image"] != img and "눈금" in calls[0]["system"] and "characters" in calls[0]["system"]   # 모든 쪽에 눈금·캐릭터 칸 (#104)
 assert "1번 덩어리" in calls[0]["system"] and "2번 덩어리" in calls[0]["system"]
@@ -348,10 +348,10 @@ assert place_page(img, [blk_a, blk_b])[0] == []                                 
 llm.set_structured_override(fake_with(TextPlacement(blocks=[])))
 assert place_page(img, [blk_a])[0] == []
 llm.set_structured_override(fake_with(RuntimeError("글자 내용이 들어 있어도 로그엔 안 남는다")))
-assert place_page(img, [blk_a]) == ([], [], None, [])                                                          # 예외 → []
+assert place_page(img, [blk_a]) == ([], [], [], None, [])                                                          # 예외 → []
 llm.set_structured_override(fake_with(lambda kw: type("Bad", (), {"blocks": [type("S", (), {"x": "abc", "y": None, "color": "dark"})()]})()))
 assert place_page(img, [blk_a])[0] == []                                                             # 숫자 아님
-assert place_page(img, []) == ([], [], None, [])                                                               # 덩어리 없으면 부르지 않음
+assert place_page(img, []) == ([], [], [], None, [])                                                               # 덩어리 없으면 부르지 않음
 
 # 캐릭터 칸 (#104): 맨 위 characters를 모든 쪽에서 받는다. 이상한 칸은 그 칸만 뺀다
 def ob(x0, y0, x1, y1) -> OwnerBox:
@@ -446,7 +446,7 @@ assert len(short_look("x" * 300)) == 120
 # place_page: 별표 없는 쪽은 지금 호출 그대로
 calls.clear()
 llm.set_structured_override(fake_with(TextPlacement(blocks=[BlockSpot(x=6, y=8, color="dark")])))
-spots, _, wspot, costs = place_page(img, [blk_a])
+spots, _, _, wspot, costs = place_page(img, [blk_a])
 assert wspot is None and calls[0]["schema"] is TextPlacement and "의성어" not in calls[0]["system"]
 sys0, user0 = calls[0]["system"], calls[0]["user"]
 
@@ -456,7 +456,7 @@ good = WordSpot(owner="초코", source_kind="object", source_box=ob(40, 70, 48, 
 good_chars = [CharacterBox(name="초코", box=ob(35, 30, 60, 85)), CharacterBox(name="모아", box=ob(10, 30, 30, 85))]
 calls.clear()
 llm.set_structured_override(fake_with(TextPlacementWithWord(blocks=[BlockSpot(x=6, y=8, color="dark")], characters=good_chars, sound_word=good)))
-spots, wchars, wspot, costs = place_page(img, [blk_a], ask)
+spots, wchars, _, wspot, costs = place_page(img, [blk_a], ask)
 assert spots == [{"x": 6.0, "y": 8.0, "color": "dark"}] and [c.node for c in costs] == ["layout:place"]
 assert wchars == wspot["chars"]                                                  # 의성어도 맨 위 칸을 쓴다 (#104)
 assert wspot == {"owner": "초코", "kind": "object", "source": (40.0, 70.0, 48.0, 78.0),
@@ -471,7 +471,7 @@ assert sysmsg.startswith(sys0) and calls[0]["user"].startswith(user0)   # 지금
 def wplaced(spot, chars=good_chars):
     llm.set_structured_override(fake_with(TextPlacementWithWord.model_construct(
         blocks=[BlockSpot(x=6, y=8, color="dark")], characters=chars, sound_word=spot)))
-    return place_page(img, [blk_a], ask)[2]
+    return place_page(img, [blk_a], ask)[3]
 
 
 bad_char = [CharacterBox.model_construct(name="x", box=ob(60, 10, 50, 20)), good_chars[1]]
@@ -484,7 +484,7 @@ assert wplaced(WordSpot.model_construct(owner="a", source_kind="hand", source_bo
 assert wplaced(WordSpot.model_construct(owner="a", source_kind="face")) is None   # 근원 칸 없음
 assert wplaced(None) is None
 llm.set_structured_override(fake_with(RuntimeError("boom")))
-assert place_page(img, [blk_a], ask)[:3] == ([], [], None)
+assert place_page(img, [blk_a], ask)[:4] == ([], [], [], None)
 
 
 # ── 조각 놓기 place_word (#102) ──
@@ -576,7 +576,7 @@ def grid_fails(image):
 
 calls.clear()
 with patch.object(lay, "with_grid", grid_fails):
-    spots, wchars, wspot, _ = place_page(img, [blk_a], ask)
+    spots, wchars, _, wspot, _ = place_page(img, [blk_a], ask)
 assert spots == [{"x": 6.0, "y": 8.0, "color": "dark"}] and wspot is not None and len(wchars) == 2
 assert calls[0]["schema"] is TextPlacementWithWord and calls[0]["image"] == img and "눈금" not in calls[0]["system"]
 
@@ -591,7 +591,7 @@ def word_prompt_fails(name, **kw):
 calls.clear()
 llm.set_structured_override(fake_with(TextPlacement(blocks=[BlockSpot(x=6, y=8, color="dark")], characters=good_chars)))
 with patch.object(lay, "prompt", word_prompt_fails):
-    spots, wchars, wspot, _ = place_page(img, [blk_a], ask)
+    spots, wchars, _, wspot, _ = place_page(img, [blk_a], ask)
 assert spots == [{"x": 6.0, "y": 8.0, "color": "dark"}] and wspot is None and len(wchars) == 2
 assert calls[0]["schema"] is TextPlacement
 llm.set_structured_override(mock.fake_structured)
@@ -795,3 +795,82 @@ for _w, _src, _chars in _touch_scenes:
 _crowd = [("a", (5.0, 5.0, 48.0, 95.0)), ("b", (52.0, 5.0, 95.0, 95.0))]
 assert place_word(white, "토닥토닥", {"owner": "손", "kind": "touch", "source": (40.0, 40.0, 45.0, 45.0), "chars": _crowd}, []) is None
 print("sound word touch ok")
+
+
+# ── 물건 칸 피하기 (#141): 캐릭터 칸은 늘 피하고, 물건 칸은 되도록 피한다 ──
+from firstory.nodes.layout import OBJECT_PAD, object_blockers  # noqa: E402
+from firstory.schemas import ObjectBox  # noqa: E402
+
+_op = W * OBJECT_PAD
+assert object_blockers([("공", (10.0, 10.0, 20.0, 20.0))]) == [(0.1 * W - _op, 0.1 * H - _op, 0.2 * W + _op, 0.2 * H + _op)]
+assert object_blockers([]) == []
+
+
+def _on(spots, blocks, rects) -> float:
+    """덩어리들의 실제 글자(줄마다)가 칸들과 겹친 넓이 (px²)"""
+    return sum(lay._overlap_rows(*px(s), lay.rows_of(b), rects) for b, s in zip(blocks, spots))
+
+
+_ai = [{"x": 6, "y": 8, "color": "dark"}]
+# AI 자리가 물건 위 → 물건을 피한 곳으로 옮긴다
+_th = object_blockers([("그림", (4.0, 5.0, 30.0, 25.0))])
+_got = settle(white, [blk_a], _ai, (), _th)
+assert _got and _on(_got, [blk_a], _th) == 0, _got
+assert settle(white, [blk_a], _ai, (), []) == settle(white, [blk_a], _ai)                       # 물건이 없으면 지금 그대로
+# 물건이 그림 전체를 덮어도 None이 아니다 — 물건 때문에 합치기·나누기·다시 그리기로 가지 않는다
+_got = settle(white, [blk_a], _ai, (), object_blockers([("방", (0.0, 0.0, 100.0, 100.0))]))
+assert _got and abs(_got[0]["x"] - 6) < 1 and abs(_got[0]["y"] - 8) < 1, _got                  # 어디나 같은 겹침이면 AI 자리 가까이 (격자)
+# 인물 > 물건: 인물이 왼쪽 면, 물건이 오른쪽 위 → 오른쪽 아래 (둘 다 안 겹침)
+_av = blockers([("미루", (0.0, 0.0, 50.0, 100.0))])
+_th = object_blockers([("블록", (50.0, 0.0, 100.0, 45.0))])
+_got = settle(white, [blk_a], _ai, _av, _th)
+assert _got and _got[0]["x"] >= 50 and _got[0]["y"] > 50 and _on(_got, [blk_a], _av) == 0 and _on(_got, [blk_a], _th) == 0, _got
+# 물건 없는 자리가 반대쪽 면에만 있으면 같은 면의 물건 위보다 반대쪽 면
+_th = object_blockers([("책장", (0.0, 0.0, 50.0, 100.0))])
+_got = settle(white, [blk_a], _ai, (), _th)
+assert _got and _got[0]["x"] >= 50 and _on(_got, [blk_a], _th) == 0, _got
+# 인물을 피할 곳이 물건 위뿐이면 물건 위 (인물은 안 가림)
+_av = blockers([("미루", (0.0, 0.0, 50.0, 100.0)), ("가온", (50.0, 45.0, 100.0, 100.0))])
+_th = object_blockers([("창문", (50.0, 0.0, 100.0, 45.0))])
+_got = settle(white, [blk_a], _ai, _av, _th)
+assert _got and _got[0]["x"] >= 50 and _on(_got, [blk_a], _av) == 0 and _on(_got, [blk_a], _th) > 0, _got
+# 물건 위라도 덜 덮는 곳: 오른쪽 위 띠 일부만 비면 그 빈 곳
+_th2 = object_blockers([("창문", (50.0, 0.0, 80.0, 45.0)), ("화분", (80.0, 0.0, 100.0, 12.0))])
+_got2 = settle(white, [blk_a], _ai, _av, _th2)
+assert _got2 and _on(_got2, [blk_a], _th2) < _on(_got, [blk_a], _th), (_got2, _got)
+# 2덩어리: 면 고정(#95)은 그대로, 각 면에서 물건을 피한다
+_th = object_blockers([("공", (0.0, 0.0, 50.0, 40.0)), ("상자", (50.0, 60.0, 100.0, 100.0))])
+_got = settle(white, [blk_a, blk_b], [{"x": 6, "y": 8, "color": "dark"}, {"x": 55, "y": 80, "color": "dark"}], (), _th)
+assert _got and _got[0]["x"] < 50 <= _got[1]["x"] and _on(_got, [blk_a, blk_b], _th) == 0, _got
+# 복잡도·인물 기준은 그대로: 인물만으로 막히면 물건이 있어도 None
+assert settle(white, [blk_a], _ai, blockers([("a", (0.0, 0.0, 100.0, 100.0))]), object_blockers([("공", (40.0, 40.0, 60.0, 60.0))])) is None
+print("avoid objects ok")
+
+# 마지막 안전판(calmest_pick)도 인물 겹침 > 물건 겹침 > 복잡도
+_th = object_blockers([("그림", (0.0, 0.0, 50.0, 45.0))])
+_bl, _sp = calmest_pick(white, [blk_a], (), _th)
+assert _on(_sp, _bl, _th) == 0, _sp
+_av = blockers([("미루", (0.0, 0.0, 50.0, 100.0))])
+_th = object_blockers([("창문", (50.0, 0.0, 100.0, 100.0))])
+_bl, _sp = calmest_pick(white, [blk_a], _av, _th)
+assert _on(_sp, _bl, lay._unpad(_av)) == 0 and _sp[0]["x"] >= 50, _sp                         # 물건 위로 가도 인물은 안 가린다
+_body, _worst, _obj = lay._cost(white, _bl, _sp, _av, _th)
+assert _body == 0 and _obj > 0 and _worst < 1, (_body, _worst, _obj)                           # 물건 겹침은 복잡도(다시 그리기 문턱) 값에 안 들어간다
+assert lay._cost(white, _bl, _sp, _av)[2] == 0
+print("calmest objects ok")
+
+# 자리 찾기 답: 물건 칸을 받고, 이상한 칸은 그 칸만 뺀다. 의성어는 캐릭터 칸만 쓴다
+calls.clear()
+llm.set_structured_override(fake_with(TextPlacementWithWord.model_construct(
+    blocks=[BlockSpot(x=6, y=8, color="dark")], characters=good_chars, sound_word=good,
+    objects=[ObjectBox(name="자동차", box=ob(40, 70, 48, 78)), ObjectBox.model_construct(name="x", box=ob(60, 10, 50, 20))])))
+spots, wchars, wobjs, wspot, _ = place_page(img, [blk_a], ask)
+assert wobjs == [("자동차", (40.0, 70.0, 48.0, 78.0))], wobjs
+assert wspot["chars"] == wchars and all(n != "자동차" for n, _ in wspot["chars"]), wspot   # 의성어는 그대로
+assert "objects" in calls[0]["system"] and "물건" in calls[0]["user"]
+llm.set_structured_override(fake_with(TextPlacement.model_construct(blocks=[BlockSpot(x=6, y=8, color="dark")], characters=[])))
+assert place_page(img, [blk_a])[2] == []                                                        # objects 없음
+llm.set_structured_override(mock.fake_structured)
+assert place_page(img, [blk_a], ask)[2] != [] and place_page(img, [blk_a])[2] == []              # mock: 의성어 쪽만 칸
+llm.set_structured_override(None)
+print("objects answer ok")
