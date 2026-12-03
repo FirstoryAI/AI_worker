@@ -959,8 +959,8 @@ def count_redraws(prompt, refs):
     return mock.tiny_png(prompt, refs)
 
 
-def only_merged_fits(busy, blocks, spots, avoid=()):
-    return None if len(blocks) > 1 else layout.settle(busy, blocks, spots, avoid)
+def only_merged_fits(busy, blocks, spots, avoid=(), things=()):
+    return None if len(blocks) > 1 else layout.settle(busy, blocks, spots, avoid, things)
 
 
 page_calls.clear()
@@ -975,7 +975,7 @@ page_calls.clear()
 places.clear()
 redraw_prompts.clear()
 # 단색 가짜 그림은 calmest가 조용해 #113 문턱에서 다시 그리지 않는다 → 이 시험에서만 문턱(REDRAW_BUSY)을 끈다
-with patch.object(il, "settle", lambda busy, blocks, spots, avoid=(): None), patch.object(il, "REDRAW_BUSY", -1.0):
+with patch.object(il, "settle", lambda busy, blocks, spots, avoid=(), things=(): None), patch.object(il, "REDRAW_BUSY", -1.0):
     m2 = il.illustrate({"story": one_page, "output_prefix": "stories/t/runs/5/"})["illustrations"].pages[0]
 assert places == [2, 1, 2, 1] and page_calls["x"] == 2, (places, page_calls)
 assert "left top" in redraw_prompts[1] and "right top" in redraw_prompts[1], redraw_prompts[1][-400:]
@@ -1256,6 +1256,66 @@ tbs, _ = il._arrange(1, loud, b7, [], redraw_to(white_png))
 assert len(redraws) == 1, redraws
 llm.set_structured_override(recording_structured)
 print("avoid characters ok")
+
+
+# 8-15) 물건 칸은 되도록 피하고, 물건 때문에는 다시 그리지 않는다 (#141)
+def boxes_seq(chars, objects):
+    """자리 찾기 호출마다 같은 캐릭터·물건 칸(%)을 답한다. 덩어리 자리는 늘 (5, 7)"""
+    def fn(**kw):
+        if kw["node"] != "layout:place":
+            return mock.fake_structured(**kw)
+        n = len(re.findall(r"^\d+번 덩어리", kw["system"], re.M))
+        box = lambda a, b, c, d: mock.OwnerBox(x0=a, y0=b, x1=c, y1=d)  # noqa: E731
+        return TextPlacement(blocks=[mock.BlockSpot(x=5, y=7, color="dark")] * n,
+                             characters=[mock.CharacterBox(name=f"c{i}", box=box(*c)) for i, c in enumerate(chars)],
+                             objects=[mock.ObjectBox(name=f"o{i}", box=box(*o)) for i, o in enumerate(objects)])
+    return fn
+
+
+def over_objects(tbs, objects):
+    th = layout.object_blockers([("o", o) for o in objects])
+    return sum(layout._overlap_rows(t.x / 100 * layout.W, t.y / 100 * layout.H, layout.rows_of(t.paragraphs), th) for t in tbs)
+
+
+one_line_b = [[["포포가 깡충 뛰었어요."]]]
+# AI 자리(5, 7)가 물건 위 → 물건을 피한 자리, 다시 그리기 없음
+llm.set_structured_override(boxes_seq([], [(0, 0, 30, 30)]))
+redraws.clear()
+tbs, _ = il._arrange(1, white_png, one_line_b, [], redraw_to(white_png))
+assert len(tbs) == 1 and over_objects(tbs, [(0, 0, 30, 30)]) == 0 and redraws == [], tbs
+# 물건이 그림 전체를 덮어도 다시 그리지 않고, 덩어리도 그대로 (나누기·합치기 없음)
+llm.set_structured_override(boxes_seq([], [(0, 0, 100, 100)]))
+redraws.clear()
+tbs, _ = il._arrange(1, white_png, b7, [], redraw_to(white_png))
+assert len(tbs) == 1 and redraws == [], (tbs, redraws)
+# 인물을 피할 곳이 물건 위뿐 → 물건 위, 인물은 안 가림, 다시 그리기 없음
+_ch, _ob = [(0, 0, 50, 100), (50, 45, 100, 100)], [(50, 0, 100, 45)]
+llm.set_structured_override(boxes_seq(_ch, _ob))
+redraws.clear()
+tbs, _ = il._arrange(1, white_png, one_line_b, [], redraw_to(white_png))
+assert redraws == [] and over(tbs, _ch) == 0 and tbs[0].x >= 50, tbs
+# 물건을 피하면 문턱(REDRAW_BUSY)을 넘는 자리뿐이어도, 물건을 빼고 보면 문턱 이하면 다시 그리지 않는다
+faint_b = faint_png(30)
+llm.set_structured_override(boxes_seq([], [(0, 0, 100, 100)]))
+redraws.clear()
+tbs, _ = il._arrange(1, faint_b, b7, [], redraw_to(white_png))
+assert redraws == [] and tbs, (redraws, tbs)
+# 다시 그리는 경우(문턱을 넘는 그림)는 물건이 있어도 없어도 같다
+for objs in ([], [(0, 0, 100, 100)]):
+    llm.set_structured_override(boxes_seq([], objs))
+    redraws.clear()
+    il._arrange(1, loud, b7, [], redraw_to(white_png))
+    assert len(redraws) == 1, (objs, redraws)
+# 의성어는 캐릭터 칸만 쓴다: mock 의성어 쪽에 물건 칸이 있어도 의성어 자리는 물건 칸이 없을 때와 같다
+sfx_ask = layout.SfxAsk(word="깡충", text="포포는 **깡충** 뛰었어요.", cast=[("포포", "rabbit")])
+llm.set_structured_override(mock.fake_structured)
+_, sw_with = il._arrange(1, white_png, one_line_b, [], None, sfx_ask)
+llm.set_structured_override(lambda **kw: (mock.fake_structured(**kw).model_copy(update={"objects": []})
+                                          if kw.get("node") == "layout:place" else mock.fake_structured(**kw)))
+_, sw_without = il._arrange(1, white_png, one_line_b, [], None, sfx_ask)
+assert sw_with is not None and sw_with == sw_without, (sw_with, sw_without)
+llm.set_structured_override(recording_structured)
+print("avoid objects ok")
 
 
 # 8-x) 가이드 질문은 그 쪽 마지막 덩어리의 맨 밑 새 문단 (#100). 원고·덩어리 나누기 AI에는 질문이 없다
