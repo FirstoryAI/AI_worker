@@ -11,6 +11,7 @@ from langgraph.types import interrupt
 from .. import storage
 from ..config import config
 from ..llm import prompt, structured
+from ..names import names_block, pick_names
 from ..schemas import GuidePrompt, PolishedStory, ReadingGuide, Strategy, StoryRevision, StoryText, design_schema
 from ..state import PipelineState
 
@@ -49,11 +50,19 @@ def _design_extra(state, s: Strategy) -> str:
     return "\n\n".join(blocks)
 
 
+def _parent_text(state) -> str:
+    """부모가 쓴 글 전부 (입력 폼·인터뷰 답). 아이 실제 이름이 들어 있을 수 있어 이름 후보에서 뺀다."""
+    turns = " ".join(t.answer for t in state.get("interview_turns") or [])
+    return f"{state['context'].model_dump_json()} {turns}"
+
+
 def design_story(state: PipelineState) -> dict:
     ctx = state["context"]
     s = _strategy(state)
     fb = state.get("review_feedback")  # 재생성 scope=character/story 때 부모 요청
     feedback_block = "## 부모 요청 (이번 설계에 반드시 반영)\n" + fb if fb else ""
+    # 이름 후보는 코드가 뽑는다 (#140). 다시 설계해도(scope=character/story) 처음 뽑은 후보를 그대로 쓴다
+    names = state.get("name_candidates") or pick_names(_parent_text(state))
     d, cost = structured(
         node="design_story",
         model=config.model_main,
@@ -66,13 +75,14 @@ def design_story(state: PipelineState) -> dict:
             interests=_with_custom(ctx.child.interests, ctx.child.custom_interest),
             traits=_with_custom(ctx.child.traits, ctx.child.custom_trait),
             page_count=config.page_count,
+            names=names_block(names),
             extra=_design_extra(state, s),
             feedback=feedback_block,
         ),
         user="이야기를 설계하세요.",
         reasoning="medium",
     )
-    return {"story_design": d, "cost": [cost]}
+    return {"story_design": d, "name_candidates": names, "cost": [cost]}
 
 
 def _write_extra(s: Strategy) -> str:
@@ -112,6 +122,7 @@ def write_story(state: PipelineState) -> dict:
             context=ctx,
             summary=state.get("interview_summary") or "",
             design=state.get("story_design"),
+            names=names_block(state.get("name_candidates")),
             page_count=config.page_count,
             age_years=years,
             age_months=months,

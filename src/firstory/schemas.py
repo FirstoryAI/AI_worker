@@ -143,14 +143,21 @@ class Turn(BaseModel):
 # ──────────────────────────────────────────────────────────────
 # 💡 StoryDesign — 간접화 설계 (design_story 노드)
 # ──────────────────────────────────────────────────────────────
+# 인물 성별. 이름은 이 성별에 맞게 설계 프롬프트의 이름 후보에서 고른다 (#140).
+# 기본값 None은 이 칸이 생기기 전 체크포인트용 — OpenAI 스키마에서는 빠져 male·female 중 하나를 꼭 고른다
+CharacterGender = Literal["male", "female"]
+
+
 class Protagonist(BaseModel):
-    name: str = Field(description="아이 이름이 아닌 새 이름. 2~3글자, 발음 쉬운")
+    gender: CharacterGender = Field(None, description="male(남자아이) 또는 female(여자아이). 아이 성별이 정해져 있으면 같게")
+    name: str = Field(description="이름 후보 중 gender에 맞는 이름. 아이 이름이 아닌 새 이름")
     species: str = Field(description="아이 관심사에서 끌어온 동물. 옷을 입고 아이처럼 생활한다. 사람은 안 됨")
     traits: list[str]
 
 
 class SupportingCharacter(BaseModel):
-    name: str
+    gender: CharacterGender = Field(None, description="male 또는 female. 엄마·할머니면 female, 아빠·할아버지면 male")
+    name: str = Field(description="이름 후보 중 gender에 맞는 이름. 주인공 이름과 다르게")
     species: str = Field(description="주인공과 한눈에 구분되는 다른 동물. 사람은 안 됨")
     role: str = Field(description="주인공과의 관계. 부모 입력에 아이 곁의 사람이 엄마·아빠·할머니처럼 나오면 그 호칭 (본문에서도 그 호칭으로 부른다). 예: 엄마, 같은 반 친구, 함께 사는 어른, 선생님")
     traits: list[str]
