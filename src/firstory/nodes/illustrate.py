@@ -258,10 +258,11 @@ def single_moment(page_chars: list[CharacterSheet]) -> str:
 def eyes_line() -> str:
     """눈이 빠지는 것을 막는 줄 (#150). 회색·갈색 털 어른 인물의 눈이 검은 점 대신 흰 얼룩으로 그려졌다.
     시트에는 눈이 또렷하니 쪽 그림·표지·뒤표지에서만 쓴다. 감은 눈이 맞는 장면과 얼굴이 안 보이는 구도는 그대로 둔다."""
-    return ("Eyes: every character whose face is visible has both eyes drawn as small, crisp, solid black dots exactly as in "
-            "its reference, even when the character is small in the picture or has dark or gray fur. Never draw an eye as a "
-            "white, pale or blank patch, and never leave an eye out. Draw closed eyes (short curved lines) only when the scene "
-            "calls for them, such as sleeping, crying hard or a tight hug.")
+    return ("Eyes: every character whose face is visible has both eyes (only the one that shows in a side view) drawn as small, "
+            "crisp, solid black dots exactly as in its reference, even when the character is small in the picture or has dark "
+            "or gray fur. Never draw an eye as a white, pale or blank patch, and never leave out an eye that should be visible. "
+            "Draw closed eyes (short curved lines) only when the scene calls for them, such as sleeping, crying hard, laughing "
+            "or a tight hug.")
 
 
 def page_prompt(story: StoryText, page_chars: list[CharacterSheet], image_prompt: str, sizes: list[tuple[float, float]],

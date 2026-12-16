@@ -30,7 +30,8 @@ def main() -> None:
     chars = story.characters
     line = il.eyes_line()
     # 얼굴이 보일 때만, 흰 눈 금지, 감은 눈은 안기·울기·잠 장면에서만 — 표지 제목 글자와 섞이지 않게 글자 말은 없음
-    for word in ("face is visible", "white", "closed", "hug"):
+    # 옆모습은 보이는 눈 하나만(눈을 더 그려 넣지 않게), 웃을 때 ^^ 감은 눈도 허용 (#150 리뷰)
+    for word in ("face is visible", "white", "closed", "hug", "side view", "laugh"):
         assert word in line, f"눈 줄에 '{word}'가 없음: {line}"
     assert "text" not in line.lower(), f"눈 줄에 글자 지시가 섞임: {line}"
 
