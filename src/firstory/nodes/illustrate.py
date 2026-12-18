@@ -220,7 +220,8 @@ def cover_prompt(story: StoryText, setting: Optional[str] = None) -> str:
     return "\n".join([
         f"Front cover of a children's picture book. {len(story.characters)} reference image(s) are attached, one per character, in this order:",
         *_reference_lines(story.characters),
-        "Draw each character EXACTLY as in its reference (same species, colors, markings, proportions, outfit). Do not redesign, do not add other characters.",
+        "Draw each character EXACTLY as in its reference (same species, colors, markings, face and eyes, proportions, outfit). Do not redesign, do not add other characters.",
+        eyes_line(),
         "The protagonist is the clear focus, warm and inviting, in a simple setting that hints at the story.",
         f"Story setting (for mood only): {setting}",
         f"Style: {story.style_guide}",
@@ -234,7 +235,8 @@ def back_cover_prompt(story: StoryText) -> str:
     return "\n".join([
         "Back cover of a children's picture book. 1 reference image is attached:",
         *_reference_lines([story.protagonist()]),
-        "Draw the character EXACTLY as in the reference (same species, colors, markings, proportions, outfit). Do not redesign, do not add any other character.",
+        "Draw the character EXACTLY as in the reference (same species, colors, markings, face and eyes, proportions, outfit). Do not redesign, do not add any other character.",
+        eyes_line(),
         "A small spot illustration: only this character, alone, in a happy relaxed pose saying goodbye (a small wave or a gentle smile), "
         "drawn small in the center and taking up about one third of the image height.",
         "Plain soft paper background in a light color that matches the style, with lots of empty space around the character. "
@@ -253,12 +255,23 @@ def single_moment(page_chars: list[CharacterSheet]) -> str:
             "If the Scene below describes several actions in a row, choose one moment and draw only that.")
 
 
+def eyes_line() -> str:
+    """눈이 빠지는 것을 막는 줄 (#150). 회색·갈색 털 어른 인물의 눈이 검은 점 대신 흰 얼룩으로 그려졌다.
+    시트에는 눈이 또렷하니 쪽 그림·표지·뒤표지에서만 쓴다. 감은 눈이 맞는 장면과 얼굴이 안 보이는 구도는 그대로 둔다."""
+    return ("Eyes: every character whose face is visible has both eyes (only the one that shows in a side view) drawn as small, "
+            "crisp, solid black dots exactly as in its reference, even when the character is small in the picture or has dark "
+            "or gray fur. Never draw an eye as a white, pale or blank patch, and never leave out an eye that should be visible. "
+            "Draw closed eyes (short curved lines) only when the scene calls for them, such as sleeping, crying hard, laughing "
+            "or a tight hug.")
+
+
 def page_prompt(story: StoryText, page_chars: list[CharacterSheet], image_prompt: str, sizes: list[tuple[float, float]],
                 request: Optional[str] = None, where: Optional[list[str]] = None) -> str:
     lines = [
         f"Illustrate this picture-book scene. {len(page_chars)} reference image(s) are attached, one per character, in this order:",
         *_reference_lines(page_chars),
-        "Draw each character EXACTLY as in its reference (same species, colors, markings, proportions, outfit). Do not redesign, do not swap, do not add other characters.",
+        "Draw each character EXACTLY as in its reference (same species, colors, markings, face and eyes, proportions, outfit). Do not redesign, do not swap, do not add other characters.",
+        eyes_line(),
         single_moment(page_chars),
         f"Scene (follow the described poses and positions precisely): {image_prompt}",
         f"Style: {story.style_guide}",
